@@ -1,0 +1,68 @@
+name: Stage A Environment Preflight
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  inspect:
+    name: Inspect GitHub Ubuntu runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+
+    steps:
+      - name: Inspect environment
+        shell: bash
+        run: |
+          set -u
+
+          echo "===== OS IDENTITY ====="
+          cat /etc/os-release
+
+          echo "===== ARCHITECTURE ====="
+          uname -m
+          dpkg --print-architecture
+
+          echo "===== RESOURCES ====="
+          nproc
+          free -h
+          df -h /
+
+          echo "===== VIRTUALIZATION ====="
+          if command -v systemd-detect-virt >/dev/null 2>&1; then
+            systemd-detect-virt || true
+          fi
+
+          if [ -c /dev/kvm ]; then
+            echo "KVM_DEVICE_PRESENT=yes"
+          else
+            echo "KVM_DEVICE_PRESENT=no"
+          fi
+
+          echo "===== NETWORK NAMESPACE CAPABILITY ====="
+          if command -v unshare >/dev/null 2>&1 &&
+             unshare --net true 2>/dev/null; then
+            echo "NETWORK_NAMESPACE_CREATION=available"
+          else
+            echo "NETWORK_NAMESPACE_CREATION=unavailable"
+          fi
+
+          echo "===== NETWORK NAMESPACE INTERFACES ====="
+          if command -v unshare >/dev/null 2>&1; then
+            if unshare --net bash -c '
+              if command -v ip >/dev/null 2>&1; then
+                ip link show
+                ip route show
+              else
+                echo "ip utility unavailable"
+              fi
+            ' 2>&1; then
+              echo "NAMESPACE_INSPECTION=completed"
+            else
+              echo "NAMESPACE_INSPECTION=unavailable"
+            fi
+          fi
+
+          echo "===== END PREFLIGHT ====="
