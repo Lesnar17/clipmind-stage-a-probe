@@ -13,15 +13,13 @@ jobs:
     permissions: {}
 
     steps:
-      - name: Inspect environment
+      - name: Inspect virtualization capabilities
         shell: bash
         run: |
           set -u
 
-          echo "===== OS IDENTITY ====="
+          echo "===== OS ====="
           cat /etc/os-release
-
-          echo "===== ARCHITECTURE ====="
           uname -m
           dpkg --print-architecture
 
@@ -30,39 +28,38 @@ jobs:
           free -h
           df -h /
 
-          echo "===== VIRTUALIZATION ====="
-          if command -v systemd-detect-virt >/dev/null 2>&1; then
-            systemd-detect-virt || true
+          echo "===== KVM DEVICE ====="
+          ls -l /dev/kvm 2>&1 || true
+          id
+
+          echo "===== KVM API ACCESS ====="
+          python3 - <<'PY'
+          import os, fcntl
+          try:
+              fd = os.open("/dev/kvm", os.O_RDWR | os.O_CLOEXEC)
+              try:
+                  version = fcntl.ioctl(fd, 0xAE00, 0)
+                  print("KVM_DEVICE_OPEN=SUCCESS")
+                  print("KVM_API_VERSION=" + str(version))
+                  print("KVM_API_SUPPORTED=" + str(version == 12))
+              finally:
+                  os.close(fd)
+          except Exception as e:
+              print("KVM_DEVICE_OPEN=FAILED")
+              print(type(e).__name__ + ": " + str(e))
+          PY
+
+          echo "===== QEMU ====="
+          command -v qemu-system-x86_64 || true
+          command -v qemu-img || true
+
+          if command -v qemu-system-x86_64 >/dev/null 2>&1; then
+            qemu-system-x86_64 --version
+            qemu-system-x86_64 -accel help
           fi
 
-          if [ -c /dev/kvm ]; then
-            echo "KVM_DEVICE_PRESENT=yes"
-          else
-            echo "KVM_DEVICE_PRESENT=no"
-          fi
-
-          echo "===== NETWORK NAMESPACE CAPABILITY ====="
-          if command -v unshare >/dev/null 2>&1 &&
-             unshare --net true 2>/dev/null; then
-            echo "NETWORK_NAMESPACE_CREATION=available"
-          else
-            echo "NETWORK_NAMESPACE_CREATION=unavailable"
-          fi
-
-          echo "===== NETWORK NAMESPACE INTERFACES ====="
-          if command -v unshare >/dev/null 2>&1; then
-            if unshare --net bash -c '
-              if command -v ip >/dev/null 2>&1; then
-                ip link show
-                ip route show
-              else
-                echo "ip utility unavailable"
-              fi
-            ' 2>&1; then
-              echo "NAMESPACE_INSPECTION=completed"
-            else
-              echo "NAMESPACE_INSPECTION=unavailable"
-            fi
+          if command -v qemu-img >/dev/null 2>&1; then
+            qemu-img --version
           fi
 
           echo "===== END PREFLIGHT ====="
